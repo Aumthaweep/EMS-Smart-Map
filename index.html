@@ -63,6 +63,34 @@
 </head>
 <body class="bg-slate-100 h-screen flex flex-col overflow-hidden select-none sm:select-auto">
 
+  <!-- หน้าจอยืนยันตัวตนเจ้าหน้าที่ (PIN Lock Screen) -->
+  <div id="pinOverlay" class="fixed inset-0 bg-[#1e293b] z-[9999] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-[340px] p-7 text-center">
+      <div class="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
+        <i class="fa-solid fa-lock text-amber-500 text-2xl"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-800">ยืนยันตัวตนเจ้าหน้าที่</h2>
+      <p class="text-xs text-slate-500 mt-1 mb-5">กรุณากรอกรหัส PIN เพื่อเข้าดูข้อมูลผู้ป่วย (PDPA)</p>
+      <form onsubmit="verifyPin(event)" class="space-y-3">
+        <input
+          id="pinInput"
+          type="password"
+          inputmode="numeric"
+          autocomplete="off"
+          placeholder="กรอกรหัส PIN"
+          class="w-full text-center text-lg tracking-widest border border-slate-300 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+        />
+        <p id="pinError" class="hidden text-xs text-red-600 font-semibold">รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง</p>
+        <button
+          type="submit"
+          class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded-xl transition shadow-sm"
+        >
+          เข้าสู่ระบบ
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- Header สไตล์ EMS สีแดง-ขาว -->
   <header class="bg-red-700 text-white px-3 py-2.5 shadow-md flex items-center justify-between gap-2 z-20">
     <div class="flex items-center gap-2.5 min-w-0">
@@ -463,6 +491,7 @@
 
     // คีย์ลัด F1 (เพิ่มผู้ป่วย) และ F5 (รีเฟรชข้อมูล)
     document.addEventListener('keydown', (e) => {
+      if (!document.getElementById('pinOverlay').classList.contains('hidden')) return;
       if (e.key === 'F1') {
         e.preventDefault();
         openModal();
@@ -476,56 +505,87 @@
       }
     });
 
-    function getThaiDateShort() {
-      const thaiMonths = ['มค', 'กพ', 'มีค', 'เมย', 'พค', 'มิย', 'กค', 'สค', 'กย', 'ตค', 'พย', 'ธค'];
-      const now = new Date();
-      return `${now.getDate()}-${thaiMonths[now.getMonth()]}-${now.getFullYear() + 543}`;
-    }
-
-    function showToast(message, type = 'success') {
-      const toast = document.getElementById('toast');
-      const icon = document.getElementById('toastIcon');
-      document.getElementById('toastMsg').innerText = message;
-      icon.className = type === 'error'
-        ? 'fa-solid fa-circle-exclamation text-red-400'
-        : type === 'info'
-          ? 'fa-solid fa-circle-info text-sky-400'
-          : 'fa-solid fa-circle-check text-emerald-400';
-      toast.classList.remove('hidden');
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
-    }
-
-    function createPinIcon(group) {
-      let cls = 'pin-red', icon = 'fa-bed-pulse';
-      if (group && group.includes('ติดบ้าน')) {
-        cls = 'pin-yellow';
-        icon = 'fa-house-medical';
-      } else if (group && group.includes('พิเศษ')) {
-        cls = 'pin-blue';
-        icon = 'fa-heart-pulse';
-      } else if (group && group.includes('อื่นๆ')) {
-        cls = 'pin-green';
-        icon = 'fa-user-check';
+    // ระบบตรวจสอบรหัส PIN (11155)
+    const ACCESS_PIN = '11155';
+    function verifyPin(e) {
+      e.preventDefault();
+      const input = document.getElementById('pinInput');
+      const err = document.getElementById('pinError');
+      if (input.value.trim() === ACCESS_PIN) {
+        sessionStorage.setItem('ems_pin_verified', 'true');
+        document.getElementById('pinOverlay').classList.add('hidden');
+        err.classList.add('hidden');
+        setTimeout(() => map.invalidateSize(), 150);
+        loadData();
+      } else {
+        err.classList.remove('hidden');
+        input.value = '';
+        input.focus();
       }
-      return L.divIcon({
-        className: '',
-        html: `<div class="custom-pin ${cls}"><i class="fa-solid ${icon}"></i></div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 32],
-        popupAnchor: [0, -32]
-      });
     }
 
     function updateModeBadge() {
       const badge = document.getElementById('modeBadge');
+      if (!badge) return;
       if (apiUrl) {
         badge.innerText = 'LIVE';
-        badge.className = 'bg-emerald-400 text-slate-900 font-bold px-1.5 py-0.5 rounded-full text-[10px]';
+        badge.className = 'bg-emerald-400 text-slate-900 font-bold px-2 py-0.5 rounded-full text-[10px]';
       } else {
         badge.innerText = 'DEMO';
-        badge.className = 'bg-amber-400 text-slate-900 font-bold px-1.5 py-0.5 rounded-full text-[10px]';
+        badge.className = 'bg-amber-400 text-slate-900 font-semibold px-1.5 py-0.5 rounded-full text-[10px]';
       }
+    }
+
+    function createPinIcon(group) {
+      const g = String(group || '');
+      let colorClass = 'pin-green';
+      let iconClass = 'fa-user';
+      if (g.includes('ติดเตียง')) {
+        colorClass = 'pin-red';
+        iconClass = 'fa-bed-pulse';
+      } else if (g.includes('ติดบ้าน')) {
+        colorClass = 'pin-yellow';
+        iconClass = 'fa-house-medical';
+      } else if (g.includes('พิเศษ')) {
+        colorClass = 'pin-blue';
+        iconClass = 'fa-star-of-life';
+      }
+      return L.divIcon({
+        className: 'bg-transparent border-0',
+        html: `<div class="custom-pin ${colorClass}"><i class="fa-solid ${iconClass}"></i></div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 32],
+        popupAnchor: [0, -30]
+      });
+    }
+
+    let toastTimer = null;
+    function showToast(msg, type = 'success') {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toastMsg');
+      const toastIcon = document.getElementById('toastIcon');
+      if (!toast || !toastMsg || !toastIcon) return;
+
+      toastMsg.innerText = msg;
+      if (type === 'error') {
+        toastIcon.className = 'fa-solid fa-circle-xmark text-red-400';
+      } else if (type === 'info') {
+        toastIcon.className = 'fa-solid fa-circle-info text-sky-400';
+      } else {
+        toastIcon.className = 'fa-solid fa-circle-check text-emerald-400';
+      }
+
+      toast.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 3000);
+    }
+
+    function getThaiDateShort() {
+      const thaiMonths = ['มค', 'กพ', 'มีค', 'เมย', 'พค', 'มิย', 'กค', 'สค', 'กย', 'ตค', 'พย', 'ธค'];
+      const now = new Date();
+      return `${now.getDate()}-${thaiMonths[now.getMonth()]}-${now.getFullYear() + 543}`;
     }
 
     async function loadData() {
@@ -908,7 +968,12 @@
 
     // เริ่มทำงานเมื่อโหลดหน้าเว็บเสร็จ
     window.addEventListener('DOMContentLoaded', () => {
-      loadData();
+      if (sessionStorage.getItem('ems_pin_verified') === 'true') {
+        document.getElementById('pinOverlay').classList.add('hidden');
+        loadData();
+      } else {
+        document.getElementById('pinInput').focus();
+      }
     });
   </script>
 </body>
