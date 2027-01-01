@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EMS Smart Map</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Font Awesome 6 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Sarabun', sans-serif;
+    }
+    #map {
+      height: 100%;
+      width: 100%;
+      z-index: 1;
+    }
+    /* Custom Map Pin Styling */
+    .custom-pin {
+      width: 32px;
+      height: 32px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease;
+    }
+    .custom-pin:hover {
+      transform: rotate(-45deg) scale(1.12);
+    }
+    .custom-pin i {
+      transform: rotate(45deg);
+      color: #ffffff;
+      font-size: 13px;
+    }
+    .pin-red { background: #dc2626; }
+    .pin-yellow { background: #d97706; }
+    .pin-blue { background: #0284c7; }
+    .pin-green { background: #16a34a; }
+    .leaflet-popup-content {
+      margin: 12px 14px;
+      font-family: 'Sarabun', sans-serif;
+    }
+    .leaflet-popup-content-wrapper {
+      border-radius: 14px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+    }
+    /* Custom scrollbar for side panel */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col overflow-hidden select-none sm:select-auto">
+
+  <!-- Header สไตล์ EMS สีแดง-ขาว -->
+  <header class="bg-red-700 text-white px-3 py-2.5 shadow-md flex items-center justify-between gap-2 z-20">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="bg-white/15 p-2 rounded-xl flex items-center justify-center shrink-0">
+        <i class="fa-solid fa-truck-medical text-xl sm:text-2xl"></i>
+      </div>
+      <div class="truncate">
+        <h1 class="font-bold text-base sm:text-lg leading-tight truncate">EMS Smart Map</h1>
+        <div class="flex items-center gap-2 text-[11px] sm:text-xs text-red-100">
+          <span id="totalCount">กำลังโหลดข้อมูล...</span>
+          <span id="modeBadge" class="bg-amber-400 text-slate-900 font-semibold px-1.5 py-0.5 rounded-full text-[10px]">DEMO</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button onclick="openSettingsModal()" class="hidden bg-red-800 hover:bg-red-900 px-2.5 py-2 rounded-lg text-xs flex items-center gap-1.5 transition" title="ตั้งค่า Google Apps Script API">
+        <i class="fa-solid fa-gear"></i>
+        <span class="hidden md:inline">ตั้งค่า API</span>
+      </button>
+      <button onclick="loadData()" class="bg-red-800 hover:bg-red-900 px-2.5 py-2 rounded-lg text-xs flex items-center gap-1.5 transition" title="รีเฟรชข้อมูล (F5)">
+        <i class="fa-solid fa-rotate"></i>
+        <span class="hidden md:inline">รีเฟรช (F5)</span>
+      </button>
+      <button onclick="openModal()" class="bg-white text-red-700 hover:bg-red-50 px-3 py-2 rounded-lg font-bold text-xs sm:text-sm shadow flex items-center gap-1.5 transition">
+        <i class="fa-solid fa-plus"></i>
+        <span>เพิ่มผู้ป่วย</span>
+        <span class="hidden sm:inline text-[10px] font-normal text-red-500">(F1)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Filter Bar -->
+  <div class="bg-white border-b border-slate-200 px-2.5 py-2 flex flex-wrap gap-2 items-center z-20 shadow-sm">
+    <div class="relative flex-1 min-w-[160px]">
+      <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+      <input
+        id="searchInput"
+        oninput="renderMarkers()"
+        type="text"
+        placeholder="ค้นหาชื่อ, ที่อยู่, โรคประจำตัว, ID..."
+        class="w-full pl-8 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500/40 focus:border-red-500"
+      />
+    </div>
+
+    <select id="groupFilter" onchange="renderMarkers()" class="text-xs sm:text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-red-500/40">
+      <option value="">ทุกกลุ่มผู้ป่วย</option>
+      <option value="ติดเตียง" class="text-red-600 font-semibold">● ติดเตียง / เปราะบางสูง</option>
+      <option value="ติดบ้าน" class="text-amber-600 font-semibold">● ติดบ้าน / เสี่ยงฉุกเฉิน</option>
+      <option value="กลุ่มพิเศษ" class="text-sky-600 font-semibold">● กลุ่มพิเศษอื่นๆ</option>
+      <option value="อื่นๆ" class="text-green-600 font-semibold">● อื่นๆ</option>
+    </select>
+
+    <select id="tambonFilter" onchange="renderMarkers()" class="text-xs sm:text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 max-w-[180px] focus:outline-none focus:ring-2 focus:ring-red-500/40">
+      <option value="">ทุกตำบล</option>
+    </select>
+
+    <button onclick="toggleListPanel()" class="text-xs sm:text-sm bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition">
+      <i class="fa-solid fa-list"></i>
+      <span>รายการ</span>
+    </button>
+  </div>
+
+  <!-- Map Container -->
+  <main class="relative flex-1 overflow-hidden">
+    <div id="map"></div>
+
+    <!-- Legend มุมล่างซ้าย -->
+    <div class="absolute bottom-5 left-3 bg-white/95 backdrop-blur px-3 py-2 rounded-xl shadow-lg border border-slate-200 text-xs z-[400] flex flex-wrap gap-x-3 gap-y-1">
+      <span class="flex items-center gap-1.5 font-medium text-slate-700">
+        <span class="w-3 h-3 rounded-full bg-red-600 inline-block shadow-sm"></span> ติดเตียง/เปราะบางสูง
+      </span>
+      <span class="flex items-center gap-1.5 font-medium text-slate-700">
+        <span class="w-3 h-3 rounded-full bg-amber-600 inline-block shadow-sm"></span> ติดบ้าน/เสี่ยงฉุกเฉิน
+      </span>
+      <span class="flex items-center gap-1.5 font-medium text-slate-700">
+        <span class="w-3 h-3 rounded-full bg-sky-600 inline-block shadow-sm"></span> กลุ่มพิเศษอื่นๆ
+      </span>
+      <span class="flex items-center gap-1.5 font-medium text-slate-700">
+        <span class="w-3 h-3 rounded-full bg-green-600 inline-block shadow-sm"></span> อื่นๆ
+      </span>
+    </div>
+
+    <!-- Floating Tip -->
+    <div class="hidden md:flex absolute bottom-5 right-3 bg-slate-900/80 text-white text-[11px] px-3 py-1.5 rounded-full z-[400] items-center gap-1.5 backdrop-blur">
+      <i class="fa-solid fa-computer-mouse text-amber-300"></i>
+      คลิกขวาบนแผนที่เพื่อปักหมุดเพิ่มผู้ป่วย ณ จุดนั้น
+    </div>
+
+    <!-- Side List Panel -->
+    <aside id="listPanel" class="hidden absolute top-0 right-0 h-full w-full sm:w-96 bg-white shadow-2xl z-[450] flex flex-col border-l border-slate-200">
+      <div class="px-4 py-3 bg-slate-800 text-white flex justify-between items-center">
+        <div class="font-semibold text-sm flex items-center gap-2">
+          <i class="fa-solid fa-address-book text-red-400"></i>
+          รายชื่อผู้ป่วย (<span id="listCount">0</span> ราย)
+        </div>
+        <button onclick="toggleListPanel()" class="text-slate-300 hover:text-white p-1 rounded-lg hover:bg-slate-700">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div id="patientList" class="flex-1 overflow-y-auto divide-y divide-slate-100"></div>
+    </aside>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl z-[2000] text-sm font-medium flex items-center gap-2 transition-opacity duration-300">
+    <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
+    <span id="toastMsg">บันทึกสำเร็จ</span>
+  </div>
+
+  <!-- Modal เพิ่ม/แก้ไขผู้ป่วย -->
+  <div id="formModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[1000] flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200">
+      <div class="sticky top-0 bg-red-700 text-white px-4 py-3 flex justify-between items-center rounded-t-2xl z-10">
+        <h2 id="modalTitle" class="font-bold text-base flex items-center gap-2">
+          <i class="fa-solid fa-user-plus"></i> เพิ่มทะเบียนผู้ป่วย EMS
+        </h2>
+        <button onclick="closeModal()" class="text-white hover:text-red-200 p-1">
+          <i class="fa-solid fa-xmark text-xl"></i>
+        </button>
+      </div>
+
+      <form id="patientForm" onsubmit="saveData(event)" class="p-4 space-y-3 text-sm">
+        <input type="hidden" id="f_id" />
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อ-สกุล *</label>
+            <input id="f_name" required class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="เช่น นายสมชาย ใจดี" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">อายุ (ปี)</label>
+            <input id="f_age" type="number" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="72" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">กลุ่มผู้ป่วย *</label>
+            <select id="f_group" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-red-500/40">
+              <option value="ติดเตียง" class="text-red-600 font-semibold">● ติดเตียง / เปราะบางสูง</option>
+              <option value="ติดบ้าน" class="text-amber-600 font-semibold">● ติดบ้าน / เสี่ยงฉุกเฉิน</option>
+              <option value="กลุ่มพิเศษ" class="text-sky-600 font-semibold">● กลุ่มพิเศษอื่นๆ</option>
+              <option value="อื่นๆ" class="text-green-600 font-semibold">● อื่นๆ</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">บ้านเลขที่</label>
+            <input id="f_houseNo" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="เช่น 123/4" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">หมู่</label>
+            <input id="f_moo" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="เช่น 3" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ตำบล</label>
+            <input id="f_tambon" list="tambonDatalist" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="เช่น สบปราบ" />
+            <datalist id="tambonDatalist"></datalist>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">โรคประจำตัว</label>
+            <input id="f_disease" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="เช่น HT, DM, Stroke" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">แพ้ยา</label>
+            <input id="f_allergy" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="เช่น Penicillin / ไม่มี" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">เบอร์โทรญาติ</label>
+            <input id="f_phone" type="tel" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="08x-xxx-xxxx" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">เบอร์โทร อสม.</label>
+            <input id="f_osmPhone" type="tel" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="08x-xxx-xxxx" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">จุดสังเกตบ้าน/สถานที่/หมายเหตุเพิ่มเติม</label>
+          <textarea id="f_address" rows="2" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-red-500/40" placeholder="เช่น บ้านหลังคาสีฟ้า ตรงข้ามร้านค้าชุมชน รถใหญ่เข้าซอยไม่ได้"></textarea>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-location-dot text-red-600 mr-1"></i> พิกัดบ้าน (Lat, Lng) *</span>
+            <button type="button" onclick="getCurrentGPS()" class="text-xs bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 font-medium transition">
+              <i class="fa-solid fa-location-crosshairs"></i> ดึงพิกัดปัจจุบัน (GPS)
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="f_lat" required type="number" step="any" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" placeholder="17.876543" />
+            <input id="f_lng" required type="number" step="any" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" placeholder="99.324321" />
+          </div>
+          <p class="text-[11px] text-slate-500">เคล็ดลับ: คลิกขวา (คอมพิวเตอร์) หรือกดค้าง (มือถือ) บนแผนที่เพื่อเลือกพิกัดได้ทันที</p>
+        </div>
+
+        <div class="flex justify-between items-center pt-3 border-t border-slate-200">
+          <button type="button" id="btnDelete" onclick="askDelete()" class="hidden px-3 py-2 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-trash"></i> ลบข้อมูล
+          </button>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-bold transition">ยกเลิก</button>
+            <button type="submit" id="btnSave" class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow transition">
+              <i class="fa-solid fa-floppy-disk"></i> บันทึกข้อมูล
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal ยืนยันการลบ (แทน confirm()) -->
+  <div id="confirmDeleteModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center gap-3 text-red-700">
+        <div class="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+        </div>
+        <div>
+          <h3 class="font-bold text-base text-slate-900">ยืนยันการลบข้อมูล</h3>
+          <p class="text-xs text-slate-500">ต้องการลบ <span id="deleteTargetName" class="font-semibold text-slate-800"></span> ใช่หรือไม่?</p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeConfirmDelete()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold">ยกเลิก</button>
+        <button onclick="confirmDeleteData()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold">ยืนยันลบ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal ตั้งค่า Google Apps Script API URL -->
+  <div id="settingsModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[1050] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-slate-800 text-white px-4 py-3 flex justify-between items-center">
+        <h2 class="font-bold text-sm flex items-center gap-2">
+          <i class="fa-solid fa-plug text-amber-400"></i> เชื่อมต่อ Google Apps Script API
+        </h2>
+        <button onclick="closeSettingsModal()" class="text-slate-300 hover:text-white">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div class="p-4 space-y-3 text-sm">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          นำ URL ของ Web App จาก Google Apps Script (ลงท้ายด้วย <code class="bg-slate-100 px-1 rounded">/exec</code>) มาวางด้านล่างเพื่อใช้งานกับฐานข้อมูล Google Sheets จริง (ค่า URL จะถูกบันทึกไว้ในเครื่องนี้ด้วย <code class="bg-slate-100 px-1 rounded">localStorage</code>)
+        </p>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Google Apps Script Web App URL</label>
+          <input id="apiUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500/40" />
+        </div>
+        <div class="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-[11px] text-amber-800">
+          <strong>สถานะปัจจุบัน:</strong> หากเว้นว่างไว้ ระบบจะทำงานใน <strong>โหมด Demo</strong> (เพิ่ม/แก้ไข/ลบข้อมูลตัวอย่างได้จริงบนหน้าจอนี้)
+        </div>
+        <div class="flex justify-between items-center pt-2 border-t border-slate-200">
+          <button onclick="clearApiUrl()" class="text-xs text-red-600 hover:underline font-medium">ล้างค่า (กลับโหมด Demo)</button>
+          <div class="flex gap-2">
+            <button onclick="closeSettingsModal()" class="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-bold">ปิด</button>
+            <button onclick="saveApiUrl()" class="px-4 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-bold">บันทึก & เชื่อมต่อ</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ====== ข้อมูลตัวอย่างเริ่มต้น (พิกัดจริงพื้นที่ อ.สบปราบ จ.ลำปาง) ======
+    const DEMO_STORAGE_KEY = 'ems_demo_patients_v2';
+    const API_STORAGE_KEY = 'ems_api_url_v1';
+
+    const DEFAULT_DEMO_DATA = [
+      {
+        'ID': 'EMS-001',
+        'ชื่อ-สกุล': 'นายสมชาย คำมูล',
+        'อายุ': 76,
+        'กลุ่มผู้ป่วย': 'ติดเตียง',
+        'บ้านเลขที่': '12',
+        'หมู่': '3',
+        'ตำบล': 'สบปราบ',
+        'โรคประจำตัว': 'Stroke, HT, On Foley Cath',
+        'แพ้ยา': 'Penicillin',
+        'เบอร์โทรญาติ': '081-234-5678',
+        'เบอร์โทร อสม.': '082-111-2233',
+        'ที่อยู่/จุดสังเกต': 'บ้านหลังคาสีฟ้า ตรงข้ามร้านค้าชุมชน (ใช้เตียงลม มีถังออกซิเจนสำรอง)',
+        'Lat': 17.8768,
+        'Lng': 99.3245,
+        'วันที่อัปเดต': '31-ธค-2569'
+      },
+      {
+        'ID': 'EMS-002',
+        'ชื่อ-สกุล': 'นางบัวคำ จันทร์แก้ว',
+        'อายุ': 82,
+        'กลุ่มผู้ป่วย': 'ติดเตียง',
+        'บ้านเลขที่': '45',
+        'หมู่': '1',
+        'ตำบล': 'สบปราบ',
+        'โรคประจำตัว': 'COPD, DM, On NG Tube',
+        'แพ้ยา': 'ไม่มี',
+        'เบอร์โทรญาติ': '089-876-5432',
+        'เบอร์โทร อสม.': '084-222-3344',
+        'ที่อยู่/จุดสังเกต': 'ซอยข้างวัด บ้านไม้สองชั้น (ซอยแคบ รถพยาบาลเข้าได้ถึงปากซอย)',
+        'Lat': 17.8825,
+        'Lng': 99.3298,
+        'วันที่อัปเดต': '30-ธค-2569'
+      },
+      {
+        'ID': 'EMS-003',
+        'ชื่อ-สกุล': 'นายบุญมี ปัญญา',
+        'อายุ': 68,
+        'กลุ่มผู้ป่วย': 'ติดบ้าน',
+        'บ้านเลขที่': '88',
+        'หมู่': '5',
+        'ตำบล': 'สบปราบ',
+        'โรคประจำตัว': 'CKD Stage 5 (ฟอกไต จ.-พ.-ศ.), HT',
+        'แพ้ยา': 'ไม่มี',
+        'เบอร์โทรญาติ': '062-345-6789',
+        'เบอร์โทร อสม.': '085-333-4455',
+        'ที่อยู่/จุดสังเกต': 'ริมถนนใหญ่ ข้างอู่ซ่อมรถ (เส้น AVF แขนซ้าย ห้ามวัด BP แขนซ้าย)',
+        'Lat': 17.8712,
+        'Lng': 99.3354,
+        'วันที่อัปเดต': '29-ธค-2569'
+      },
+      {
+        'ID': 'EMS-004',
+        'ชื่อ-สกุล': 'นางสาวมาลี ศรีวิชัย',
+        'อายุ': 29,
+        'กลุ่มผู้ป่วย': 'กลุ่มพิเศษ',
+        'บ้านเลขที่': '104',
+        'หมู่': '2',
+        'ตำบล': 'นายาง',
+        'โรคประจำตัว': 'ตั้งครรภ์ 37 สัปดาห์ (G2P1), เสี่ยงคลอดก่อนกำหนด',
+        'แพ้ยา': 'ไม่มี',
+        'เบอร์โทรญาติ': '094-555-1212',
+        'เบอร์โทร อสม.': '089-444-5566',
+        'ที่อยู่/จุดสังเกต': 'หมู่บ้านจัดสรร บ้านรั้วสีขาว (มีประวัติคลอดเร็ว)',
+        'Lat': 17.8659,
+        'Lng': 99.3182,
+        'วันที่อัปเดต': '31-ธค-2569'
+      },
+      {
+        'ID': 'EMS-005',
+        'ชื่อ-สกุล': 'นายอินทร์ตา สุขใจ',
+        'อายุ': 71,
+        'กลุ่มผู้ป่วย': 'ติดบ้าน',
+        'บ้านเลขที่': '23',
+        'หมู่': '4',
+        'ตำบล': 'สมัย',
+        'โรคประจำตัว': 'CAD, Heart Failure, ทานยา Warfarin',
+        'แพ้ยา': 'ไม่มี',
+        'เบอร์โทรญาติ': '086-999-4321',
+        'เบอร์โทร อสม.': '081-555-6677',
+        'ที่อยู่/จุดสังเกต': 'ใกล้สะพานข้ามลำน้ำ (เคยมีประวัติเจ็บแน่นหน้าอกบ่อย)',
+        'Lat': 17.8891,
+        'Lng': 99.3156,
+        'วันที่อัปเดต': '28-ธค-2569'
+      }
+    ];
+
+    let allPatients = [];
+    const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbz2TApz6c6wvaSvKBfLcgTbZ353WXIBqPSbNWrVitA1sMwjQJfhpn-B_nSfvzevJpteyA/exec';
+    let apiUrl = localStorage.getItem(API_STORAGE_KEY) || DEFAULT_API_URL;
+    const markersLayer = L.layerGroup();
+
+    // ตั้งค่าแผนที่ Leaflet (ศูนย์กลาง อ.สบปราบ จ.ลำปาง)
+    const map = L.map('map').setView([17.8768, 99.3245], 13);
+
+    const hybridLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+      maxZoom: 20,
+      attribution: 'Google Hybrid'
+    }).addTo(map);
+
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    });
+
+    L.control.layers({
+      'ดาวเทียม + ถนน (Google)': hybridLayer,
+      'แผนที่ทั่วไป (OSM)': osmLayer
+    }, null, { position: 'topright' }).addTo(map);
+
+    markersLayer.addTo(map);
+
+    // คลิกขวาหรือกดค้างบนแผนที่เพื่อเปิดฟอร์มพร้อมดึงพิกัด
+    map.on('contextmenu', (e) => {
+      openModal();
+      document.getElementById('f_lat').value = e.latlng.lat.toFixed(6);
+      document.getElementById('f_lng').value = e.latlng.lng.toFixed(6);
+      showToast('ดึงพิกัดจากจุดที่เลือกบนแผนที่แล้ว', 'info');
+    });
+
+    // คีย์ลัด F1 (เพิ่มผู้ป่วย) และ F5 (รีเฟรชข้อมูล)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'F1') {
+        e.preventDefault();
+        openModal();
+      } else if (e.key === 'F5') {
+        e.preventDefault();
+        loadData();
+      } else if (e.key === 'Escape') {
+        closeModal();
+        closeSettingsModal();
+        closeConfirmDelete();
+      }
+    });
+
+    function getThaiDateShort() {
+      const thaiMonths = ['มค', 'กพ', 'มีค', 'เมย', 'พค', 'มิย', 'กค', 'สค', 'กย', 'ตค', 'พย', 'ธค'];
+      const now = new Date();
+      return `${now.getDate()}-${thaiMonths[now.getMonth()]}-${now.getFullYear() + 543}`;
+    }
+
+    function showToast(message, type = 'success') {
+      const toast = document.getElementById('toast');
+      const icon = document.getElementById('toastIcon');
+      document.getElementById('toastMsg').innerText = message;
+      icon.className = type === 'error'
+        ? 'fa-solid fa-circle-exclamation text-red-400'
+        : type === 'info'
+          ? 'fa-solid fa-circle-info text-sky-400'
+          : 'fa-solid fa-circle-check text-emerald-400';
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+    }
+
+    function createPinIcon(group) {
+      let cls = 'pin-red', icon = 'fa-bed-pulse';
+      if (group && group.includes('ติดบ้าน')) {
+        cls = 'pin-yellow';
+        icon = 'fa-house-medical';
+      } else if (group && group.includes('พิเศษ')) {
+        cls = 'pin-blue';
+        icon = 'fa-heart-pulse';
+      } else if (group && group.includes('อื่นๆ')) {
+        cls = 'pin-green';
+        icon = 'fa-user-check';
+      }
+      return L.divIcon({
+        className: '',
+        html: `<div class="custom-pin ${cls}"><i class="fa-solid ${icon}"></i></div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 32],
+        popupAnchor: [0, -32]
+      });
+    }
+
+    function updateModeBadge() {
+      const badge = document.getElementById('modeBadge');
+      if (apiUrl) {
+        badge.innerText = 'LIVE';
+        badge.className = 'bg-emerald-400 text-slate-900 font-bold px-1.5 py-0.5 rounded-full text-[10px]';
+      } else {
+        badge.innerText = 'DEMO';
+        badge.className = 'bg-amber-400 text-slate-900 font-bold px-1.5 py-0.5 rounded-full text-[10px]';
+      }
+    }
+
+    async function loadData() {
+      updateModeBadge();
+      document.getElementById('totalCount').innerText = 'กำลังโหลดข้อมูล...';
+
+      if (!apiUrl) {
+        const savedDemo = localStorage.getItem(DEMO_STORAGE_KEY);
+        if (savedDemo) {
+          try {
+            allPatients = JSON.parse(savedDemo);
+          } catch {
+            allPatients = [...DEFAULT_DEMO_DATA];
+          }
+        } else {
+          allPatients = [...DEFAULT_DEMO_DATA];
+          localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(allPatients));
+        }
+        updateTambonFilter();
+        renderMarkers(true);
+        return;
+      }
+
+      try {
+        const res = await fetch(apiUrl);
+        const json = await res.json();
+        if (json.status === 'success') {
+          allPatients = json.data || [];
+          updateTambonFilter();
+          renderMarkers(true);
+          showToast(`โหลดข้อมูลจาก Google Sheets สำเร็จ (${allPatients.length} ราย)`);
+        } else {
+          throw new Error(json.message || 'ไม่สามารถอ่านข้อมูลได้');
+        }
+      } catch (err) {
+        document.getElementById('totalCount').innerText = 'โหลดข้อมูลไม่สำเร็จ';
+        showToast('เชื่อมต่อ API ไม่สำเร็จ: ' + err.message, 'error');
+      }
+    }
+
+    function updateTambonFilter() {
+      const sel = document.getElementById('tambonFilter');
+      const datalist = document.getElementById('tambonDatalist');
+      const current = sel.value;
+      const defaultTambons = ['สบปราบ', 'นายาง', 'สมัย', 'แม่กัวะ'];
+      const tambons = [...new Set([...defaultTambons, ...allPatients.map(p => p['ตำบล']).filter(Boolean)])].sort();
+      sel.innerHTML = '<option value="">ทุกตำบล</option>' +
+        tambons.map(t => `<option value="${escapeHtml(t)}">ต.${escapeHtml(t)}</option>`).join('');
+      sel.value = current;
+      datalist.innerHTML = tambons.map(t => `<option value="${escapeHtml(t)}"></option>`).join('');
+    }
+
+    function formatShortAddress(p) {
+      const parts = [];
+      if (p['บ้านเลขที่']) parts.push(`บ้านเลขที่ ${p['บ้านเลขที่']}`);
+      if (p['หมู่']) parts.push(`ม.${p['หมู่']}`);
+      if (p['ตำบล']) parts.push(`ต.${p['ตำบล']}`);
+      return parts.length > 0 ? parts.join(' ') : '-';
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderMarkers(shouldFitBounds = false) {
+      markersLayer.clearLayers();
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const grp = document.getElementById('groupFilter').value;
+      const tambon = document.getElementById('tambonFilter').value;
+
+      const filtered = allPatients.filter(p => {
+        const text = `${p['ชื่อ-สกุล']} ${p['บ้านเลขที่']} ${p['หมู่']} ${p['ตำบล']} ${p['จุดสังเกต/หมายเหตุ'] || p['ที่อยู่/จุดสังเกต']} ${p['โรคประจำตัว']} ${p['แพ้ยา']} ${p['โรคประจำตัว/แพ้ยา']}`.toLowerCase();
+        const matchQ = !q || text.includes(q);
+        const matchG = !grp || (p['กลุ่มผู้ป่วย'] || '').includes(grp);
+        const matchT = !tambon || p['ตำบล'] === tambon;
+        return matchQ && matchG && matchT;
+      });
+
+      document.getElementById('totalCount').innerText = `แสดง ${filtered.length} / ${allPatients.length} ราย`;
+      document.getElementById('listCount').innerText = filtered.length;
+
+      const listEl = document.getElementById('patientList');
+      listEl.innerHTML = '';
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="p-6 text-center text-slate-400 text-sm"><i class="fa-solid fa-folder-open text-2xl mb-2 block"></i>ไม่พบข้อมูลตามเงื่อนไขที่ค้นหา</div>`;
+      }
+
+      const bounds = [];
+
+      filtered.forEach(p => {
+        const lat = parseFloat(p['Lat']);
+        const lng = parseFloat(p['Lng']);
+        const isRed = (p['กลุ่มผู้ป่วย'] || '').includes('ติดเตียง');
+        const isYellow = (p['กลุ่มผู้ป่วย'] || '').includes('ติดบ้าน');
+        const isBlue = (p['กลุ่มผู้ป่วย'] || '').includes('พิเศษ');
+        const badgeColor = isRed
+          ? 'bg-red-100 text-red-700 border-red-200'
+          : isYellow
+            ? 'bg-amber-100 text-amber-800 border-amber-200'
+            : isBlue
+              ? 'bg-sky-100 text-sky-700 border-sky-200'
+              : 'bg-green-100 text-green-700 border-green-200';
+        const shortAddr = formatShortAddress(p);
+        const diseaseVal = p['โรคประจำตัว'] || p['โรคประจำตัว/แพ้ยา'] || '-';
+        const allergyVal = p['แพ้ยา'] || '-';
+
+        // รายการใน Side Panel
+        const item = document.createElement('div');
+        item.className = 'p-3.5 hover:bg-slate-50 cursor-pointer transition';
+        item.innerHTML = `
+          <div class="flex justify-between items-start gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-sm text-slate-800 truncate">${escapeHtml(p['ชื่อ-สกุล'])} ${p['อายุ'] ? `<span class="font-normal text-slate-500">(${escapeHtml(p['อายุ'])} ปี)</span>` : ''}</div>
+              <div class="text-xs text-slate-700 mt-0.5 line-clamp-1"><span class="font-semibold">โรค:</span> ${escapeHtml(diseaseVal)}</div>
+              <div class="text-xs text-red-700 mt-0.5 line-clamp-1"><span class="font-semibold">แพ้ยา:</span> ${escapeHtml(allergyVal)}</div>
+              <div class="text-[11px] text-slate-500 mt-1 flex items-center gap-1 truncate">
+                <i class="fa-solid fa-location-dot text-slate-400"></i> ${escapeHtml(shortAddr)}${p['ที่อยู่/จุดสังเกต'] ? ' • ' + escapeHtml(p['ที่อยู่/จุดสังเกต']) : ''}
+              </div>
+            </div>
+            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap ${badgeColor}">${escapeHtml(p['กลุ่มผู้ป่วย'])}</span>
+          </div>
+        `;
+        item.onclick = () => {
+          if (!isNaN(lat) && !isNaN(lng)) {
+            map.setView([lat, lng], 17, { animate: true });
+            toggleListPanel();
+            marker.openPopup();
+          }
+        };
+
+        let marker = null;
+        if (!isNaN(lat) && !isNaN(lng)) {
+          bounds.push([lat, lng]);
+          const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+          const cleanPhone = String(p['เบอร์โทรญาติ'] || '').replace(/[^0-9]/g, '');
+          const cleanOsmPhone = String(p['เบอร์โทร อสม.'] || '').replace(/[^0-9]/g, '');
+
+          const popupEl = document.createElement('div');
+          popupEl.className = 'min-w-[235px] max-w-[270px] text-xs space-y-2';
+          popupEl.innerHTML = `
+            <div class="flex justify-between items-start gap-2 border-b border-slate-200 pb-1.5">
+              <div>
+                <div class="font-bold text-sm text-slate-900 leading-tight">${escapeHtml(p['ชื่อ-สกุล'])}</div>
+                <div class="text-[10px] text-slate-400">${escapeHtml(p['ID'] || '')} • อัปเดต ${escapeHtml(p['วันที่อัปเดต'] || '-')}</div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${badgeColor}">${escapeHtml(p['กลุ่มผู้ป่วย'])}</span>
+            </div>
+            <div class="space-y-1 text-slate-700 leading-snug">
+              <div><b class="text-slate-900">อายุ:</b> ${escapeHtml(p['อายุ'] || '-')} ปี</div>
+              <div><b class="text-slate-900">ที่อยู่:</b> ${escapeHtml(shortAddr)}</div>
+              <div class="bg-slate-50 text-slate-800 px-2 py-1 rounded-lg border border-slate-200">
+                <b>โรคประจำตัว:</b> ${escapeHtml(diseaseVal)}
+              </div>
+              <div class="bg-red-50 text-red-800 px-2 py-1 rounded-lg border border-red-100">
+                <b>แพ้ยา:</b> ${escapeHtml(allergyVal)}
+              </div>
+              ${p['ที่อยู่/จุดสังเกต'] ? `<div><b class="text-slate-900">จุดสังเกต/หมายเหตุ:</b> ${escapeHtml(p['ที่อยู่/จุดสังเกต'])}</div>` : ''}
+              ${p['เบอร์โทร อสม.'] ? `<div><b class="text-slate-900">เบอร์โทร อสม.:</b> <a href="tel:${cleanOsmPhone}" class="text-sky-700 font-semibold underline">${escapeHtml(p['เบอร์โทร อสม.'])}</a></div>` : ''}
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+              <a href="${mapsUrl}" target="_blank" rel="noopener" style="color: #ffffff;" class="bg-blue-600 hover:bg-blue-700 !text-white text-center py-2 rounded-lg font-bold no-underline flex items-center justify-center gap-1 shadow-sm">
+                <i class="fa-solid fa-diamond-turn-right"></i> นำทาง
+              </a>
+              ${cleanPhone
+                ? `<a href="tel:${cleanPhone}" style="color: #ffffff;" class="bg-emerald-600 hover:bg-emerald-700 !text-white text-center py-2 rounded-lg font-bold no-underline flex items-center justify-center gap-1 shadow-sm"><i class="fa-solid fa-phone"></i> โทร</a>`
+                : `<span class="bg-slate-200 text-slate-500 text-center py-2 rounded-lg font-medium">ไม่มีเบอร์</span>`}
+            </div>
+          `;
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition';
+          editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> แก้ไขข้อมูล / ย้ายหมุด';
+          editBtn.onclick = () => editPatient(p);
+          popupEl.appendChild(editBtn);
+
+          marker = L.marker([lat, lng], { icon: createPinIcon(p['กลุ่มผู้ป่วย']) })
+            .bindPopup(popupEl)
+            .addTo(markersLayer);
+        }
+
+        listEl.appendChild(item);
+      });
+
+      if (shouldFitBounds && bounds.length > 0 && !q && !grp && !tambon) {
+        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 14 });
+      }
+    }
+
+    function toggleListPanel() {
+      document.getElementById('listPanel').classList.toggle('hidden');
+    }
+
+    function openModal() {
+      document.getElementById('patientForm').reset();
+      document.getElementById('f_id').value = '';
+      document.getElementById('modalTitle').innerHTML = '<i class="fa-solid fa-user-plus"></i> เพิ่มทะเบียนผู้ป่วย EMS';
+      document.getElementById('btnDelete').classList.add('hidden');
+      document.getElementById('formModal').classList.remove('hidden');
+    }
+
+    function editPatient(p) {
+      map.closePopup();
+      document.getElementById('f_id').value = p['ID'] || '';
+      document.getElementById('f_name').value = p['ชื่อ-สกุล'] || '';
+      document.getElementById('f_age').value = p['อายุ'] || '';
+      document.getElementById('f_group').value = p['กลุ่มผู้ป่วย'] || 'ติดเตียง';
+      document.getElementById('f_houseNo').value = p['บ้านเลขที่'] || '';
+      document.getElementById('f_moo').value = p['หมู่'] || '';
+      document.getElementById('f_tambon').value = p['ตำบล'] || '';
+      document.getElementById('f_disease').value = p['โรคประจำตัว'] || p['โรคประจำตัว/แพ้ยา'] || '';
+      document.getElementById('f_allergy').value = p['แพ้ยา'] || '';
+      document.getElementById('f_phone').value = p['เบอร์โทรญาติ'] || '';
+      document.getElementById('f_address').value = p['ที่อยู่/จุดสังเกต'] || '';
+      document.getElementById('f_lat').value = p['Lat'] || '';
+      document.getElementById('f_lng').value = p['Lng'] || '';
+      document.getElementById('f_osmPhone').value = p['เบอร์โทร อสม.'] || '';
+      document.getElementById('modalTitle').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> แก้ไขข้อมูล: ${escapeHtml(p['ID'] || '')}`;
+      document.getElementById('btnDelete').classList.remove('hidden');
+      document.getElementById('formModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('formModal').classList.add('hidden');
+    }
+
+    function getCurrentGPS() {
+      if (!navigator.geolocation) {
+        return showToast('อุปกรณ์นี้ไม่รองรับ GPS', 'error');
+      }
+      showToast('กำลังค้นหาตำแหน่ง GPS...', 'info');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          document.getElementById('f_lat').value = pos.coords.latitude.toFixed(6);
+          document.getElementById('f_lng').value = pos.coords.longitude.toFixed(6);
+          showToast('ดึงพิกัดปัจจุบันสำเร็จ');
+        },
+        (err) => {
+          showToast('ดึงพิกัดไม่ได้ กรุณาเปิดสิทธิ์ Location: ' + err.message, 'error');
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    async function saveData(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btnSave');
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...';
+
+      const existingId = document.getElementById('f_id').value.trim();
+      const newId = existingId || ('EMS-' + String(Date.now()).slice(-4));
+      const payload = {
+        action: 'save',
+        'ID': newId,
+        'ชื่อ-สกุล': document.getElementById('f_name').value.trim(),
+        'อายุ': document.getElementById('f_age').value.trim(),
+        'กลุ่มผู้ป่วย': document.getElementById('f_group').value,
+        'บ้านเลขที่': document.getElementById('f_houseNo').value.trim(),
+        'หมู่': document.getElementById('f_moo').value.trim(),
+        'ตำบล': document.getElementById('f_tambon').value.trim(),
+        'โรคประจำตัว': document.getElementById('f_disease').value.trim(),
+        'แพ้ยา': document.getElementById('f_allergy').value.trim(),
+        'เบอร์โทรญาติ': document.getElementById('f_phone').value.trim(),
+        'เบอร์โทร อสม.': document.getElementById('f_osmPhone').value.trim(),
+        'ที่อยู่/จุดสังเกต': document.getElementById('f_address').value.trim(),
+        'Lat': parseFloat(document.getElementById('f_lat').value),
+        'Lng': parseFloat(document.getElementById('f_lng').value),
+        'วันที่อัปเดต': getThaiDateShort()
+      };
+
+      try {
+        if (!apiUrl) {
+          // บันทึกในโหมด Demo (localStorage)
+          const idx = allPatients.findIndex(p => String(p['ID']) === String(newId));
+          if (idx >= 0) {
+            allPatients[idx] = payload;
+          } else {
+            allPatients.push(payload);
+          }
+          localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(allPatients));
+          updateTambonFilter();
+          renderMarkers(false);
+          map.setView([payload['Lat'], payload['Lng']], 15);
+          closeModal();
+          showToast(existingId ? 'อัปเดตข้อมูลในโหมด Demo สำเร็จ' : 'เพิ่มผู้ป่วยใหม่ในโหมด Demo สำเร็จ');
+        } else {
+          await fetch(apiUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('ส่งข้อมูลไปยัง Google Sheets แล้ว');
+          setTimeout(loadData, 1200);
+        }
+      } catch (err) {
+        showToast('บันทึกไม่สำเร็จ: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> บันทึกข้อมูล';
+      }
+    }
+
+    function askDelete() {
+      const name = document.getElementById('f_name').value || document.getElementById('f_id').value;
+      document.getElementById('deleteTargetName').innerText = name;
+      document.getElementById('confirmDeleteModal').classList.remove('hidden');
+    }
+
+    function closeConfirmDelete() {
+      document.getElementById('confirmDeleteModal').classList.add('hidden');
+    }
+
+    async function confirmDeleteData() {
+      const id = document.getElementById('f_id').value;
+      closeConfirmDelete();
+      try {
+        if (!apiUrl) {
+          allPatients = allPatients.filter(p => String(p['ID']) !== String(id));
+          localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(allPatients));
+          updateTambonFilter();
+          renderMarkers(false);
+          closeModal();
+          showToast('ลบข้อมูลออกจากโหมด Demo แล้ว');
+        } else {
+          await fetch(apiUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'delete', ID: id })
+          });
+          closeModal();
+          showToast('ส่งคำสั่งลบไปยัง Google Sheets แล้ว');
+          setTimeout(loadData, 1200);
+        }
+      } catch (err) {
+        showToast('ลบข้อมูลไม่สำเร็จ: ' + err.message, 'error');
+      }
+    }
+
+    // Settings Modal (API URL)
+    function openSettingsModal() {
+      document.getElementById('apiUrlInput').value = apiUrl;
+      document.getElementById('settingsModal').classList.remove('hidden');
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    function saveApiUrl() {
+      const val = document.getElementById('apiUrlInput').value.trim();
+      apiUrl = val;
+      if (val) {
+        localStorage.setItem(API_STORAGE_KEY, val);
+        showToast('บันทึก API URL แล้ว กำลังเชื่อมต่อ...');
+      } else {
+        localStorage.removeItem(API_STORAGE_KEY);
+        showToast('สลับกลับโหมด Demo แล้ว', 'info');
+      }
+      closeSettingsModal();
+      loadData();
+    }
+
+    function clearApiUrl() {
+      document.getElementById('apiUrlInput').value = '';
+      apiUrl = '';
+      localStorage.removeItem(API_STORAGE_KEY);
+      closeSettingsModal();
+      showToast('ล้างค่า API URL แล้ว (กลับสู่โหมด Demo)', 'info');
+      loadData();
+    }
+
+    // เริ่มทำงานเมื่อโหลดหน้าเว็บเสร็จ
+    window.addEventListener('DOMContentLoaded', () => {
+      loadData();
+    });
+  </script>
+</body>
+</html>
